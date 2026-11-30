@@ -209,6 +209,7 @@ namespace RagdollKinetics.Patches
             internal bool HasPreviousAnimatedLocal;
             internal float LastSpring;
             internal float LastMaxForce;
+            internal bool DriveCleared;
             internal SoftJointLimit CarryLowX, CarryHighX, CarryY, CarryZ;
             internal SoftJointLimit AuthoredLowX, AuthoredHighX, AuthoredY, AuthoredZ;
             internal SoftJointLimit PassiveLowX, PassiveHighX, PassiveY, PassiveZ;
@@ -514,6 +515,9 @@ namespace RagdollKinetics.Patches
         private void UpdateBoneDrive(Bone bone, bool futureActive,
             float replayStrength)
         {
+            if (bone.DriveCleared && (!futureActive || replayStrength <= 0f) &&
+                !Settings.DebugLogging.Value)
+                return;
             if (bone.Body == null || bone.Parent == null || bone.Joint == null)
                 return;
 
@@ -545,9 +549,8 @@ namespace RagdollKinetics.Patches
         private void ApplyAnimationDrive(Bone bone,
             Quaternion animationLocal, float strength)
         {
-            bone.Joint.angularXMotion = ConfigurableJointMotion.Limited;
-            bone.Joint.angularYMotion = ConfigurableJointMotion.Limited;
-            bone.Joint.angularZMotion = ConfigurableJointMotion.Limited;
+            if (strength <= 0f && bone.DriveCleared) return;
+            bone.DriveCleared = strength <= 0f;
             Quaternion animationDelta = animationLocal *
                 Quaternion.Inverse(bone.AnimationStartLocal);
             Quaternion desiredLocal = animationDelta *

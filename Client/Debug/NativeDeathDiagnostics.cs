@@ -41,13 +41,41 @@ namespace RagdollKinetics
         private string _profileId;
         private long _lastBoundaryTimestamp;
         private string _lastBoundary = "none";
+        private bool _tracingInstalled;
 
         private void Awake()
         {
             _instance = this;
-            if (Settings.NativeDeathDiagnostics != null &&
-                Settings.NativeDeathDiagnostics.Value)
+            if (Settings.NativeDeathDiagnostics == null)
+            {
+                enabled = false;
+                return;
+            }
+            Settings.NativeDeathDiagnostics.SettingChanged +=
+                OnDiagnosticsChanged;
+            if (Settings.NativeDeathDiagnostics.Value)
                 InstallPlayerLoopTracing();
+            else
+                enabled = false;
+        }
+
+        private void OnDiagnosticsChanged(object sender, EventArgs args)
+        {
+            if (Settings.NativeDeathDiagnostics.Value) enabled = true;
+            else StopTracing();
+        }
+
+        private void StopTracing()
+        {
+            if (_framesRemaining > 0)
+            {
+                _framesRemaining = 0;
+                foreach (Marker marker in _markers)
+                    if (marker.Recorder.Valid && marker.Recorder.IsRunning)
+                        marker.Recorder.Stop();
+            }
+            if (_tracingInstalled) UninstallPlayerLoopTracing();
+            enabled = false;
         }
 
         private void InstallPlayerLoopTracing()
@@ -55,6 +83,7 @@ namespace RagdollKinetics
             PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
             if (ContainsLoopBoundary(loop))
             {
+                _tracingInstalled = true;
                 return;
             }
             Type[] phases =
@@ -72,6 +101,7 @@ namespace RagdollKinetics
             WrapDirectChildren(ref loop,
                 typeof(UnityEngine.PlayerLoop.Update), "Update");
             PlayerLoop.SetPlayerLoop(loop);
+            _tracingInstalled = true;
             Plugin.Log.LogInfo(
                 "[RagdollPreview:PlayerLoop] boundary tracing installed");
         }
@@ -107,6 +137,7 @@ namespace RagdollKinetics
 
         private void UninstallPlayerLoopTracing()
         {
+            _tracingInstalled = false;
             PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
             if (!RemoveLoopBoundaries(ref loop)) return;
             PlayerLoop.SetPlayerLoop(loop);
@@ -200,19 +231,10 @@ namespace RagdollKinetics
 
         private void Update()
         {
-            bool enabled = Settings.NativeDeathDiagnostics != null &&
-                           Settings.NativeDeathDiagnostics.Value;
-            if (!enabled)
+            if (Settings.NativeDeathDiagnostics == null ||
+                !Settings.NativeDeathDiagnostics.Value)
             {
-                if (_framesRemaining > 0)
-                {
-                    _framesRemaining = 0;
-                    foreach (Marker marker in _markers)
-                        if (marker.Recorder.Valid && marker.Recorder.IsRunning)
-                            marker.Recorder.Stop();
-                }
-                if (ContainsLoopBoundary(PlayerLoop.GetCurrentPlayerLoop()))
-                    UninstallPlayerLoopTracing();
+                StopTracing();
                 return;
             }
             if (!_discovered)
@@ -316,7 +338,10 @@ namespace RagdollKinetics
 
         private void OnDestroy()
         {
-            UninstallPlayerLoopTracing();
+            if (Settings.NativeDeathDiagnostics != null)
+                Settings.NativeDeathDiagnostics.SettingChanged -=
+                    OnDiagnosticsChanged;
+            if (_tracingInstalled) UninstallPlayerLoopTracing();
             foreach (Marker marker in _markers) marker.Dispose();
             _markers.Clear();
             if (_instance == this) _instance = null;
